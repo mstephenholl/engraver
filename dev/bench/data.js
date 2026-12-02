@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795800019566,
+  "lastUpdate": 1796221832905,
   "repoUrl": "https://github.com/mstephenholl/engraver",
   "entries": {
     "Benchmark": [
@@ -3165,6 +3165,150 @@ window.BENCHMARK_DATA = {
           {
             "name": "compare/identical/16MB",
             "value": 151.62,
+            "unit": "iter/sec"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "m.stephen.holland@gmail.com",
+            "name": "mholl",
+            "username": "mstephenholl"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a037cdae1c4c691094dfbc90194d99377404f8d0",
+          "message": "fix: say why a command failed, let the last --quiet win, and keep the man pages current (#85)\n\n* test(cli): expect a timeout error to say that it timed out\n\nA timeout config setting stops a stalled download or a slow HEAD answer,\nbut the CLI prints only the outermost message (\"Failed to validate\nsource: <url>\"), so the user never learns it was a timeout. These two\ntests only checked that outer message.\n\nAlso require \"timed out\" in stderr in the two timeout tests, keeping their\nexisting assertions. They fail until the error report prints its causes.\n\n* fix(cli): print the causes of an error, so it says why it failed\n\nmain() printed only the outermost message, and walked the causes only when\nRUST_BACKTRACE was set. A 1 s validation_timeout_secs against a stalled\nserver printed \"Error: Failed to validate source: <url>\" and never said\nthat it timed out.\n\nPrint the error's message and then every cause under it, always. A cause\nwhose text the message above it already ends with is left out:\nengraver_core::Error::Io shows as \"IO error: <message>\" and returns that\nio error as its source, so the cause would repeat the line. A stalled\ndownload now prints\n\n    Error: Failed to calculate checksum\n      Caused by: IO error: error decoding response body\n      Caused by: operation timed out\n\nerror_messages builds the list and is unit tested. RUST_BACKTRACE no\nlonger changes anything the CLI prints, so drop its row from the\nengraver-cli README.\n\n* fix(cli): make the last of --quiet and --no-quiet win on either side of the subcommand\n\nBoth flags are global, and clap parses each side of the subcommand on its\nown. Within a side the later flag overrides the earlier, but a side that\ngives -q and a side that gives --no-quiet leave both set, and nothing says\nwhich came first. flag_or_setting then let the off flag win, so\n`engraver --no-quiet checksum f -q` showed the status output even though\n-q came last.\n\nWhen both are set, Cli::try_parse_checked parses the command line again\nwith both flags local to the top level. --quiet is then set only when it\ncame before the subcommand, so the flag after the subcommand came last.\nIt keeps that flag and clears the other, so the commands see one decision.\n\nReplace the test that asserted the old \"--no-quiet always wins\" with a\ntable of orders, on the same side and on opposite sides, with and without\nquiet in the config file. Fix the README and the man page, which listed\nthe opposite-sides exception.\n\n* test(core): get_source_size of a URL should give the size and fail on an error status\n\nget_source_size is public API, and on a URL it answers Some(0) for a file\nthat is served, and Ok(Some(0)) for a URL that answers 404. It builds its own\nHEAD request, never checks the status, and returns reqwest's content_length(),\nwhich is the size of a HEAD response's body, so 0.\n\nThese two tests fail at this commit. Against the mock server, the served\n1024 bytes give Some(0), and the 404 gives Ok(Some(0)).\n\n* fix(core): get_source_size of a URL should give the size, stop at a timeout and fail on an error status\n\nget_source_size built its own HTTP client with no timeout and sent its own\nHEAD request. It never checked the status, and it returned reqwest's\ncontent_length(), which is 0 for a HEAD response. A served file gave\nSome(0), a 404 gave Ok(Some(0)), and a server that never answered blocked\nthe call for good.\n\nvalidate_source_with_options already sends that HEAD request with\nvalidation_timeout, checks the status and reads the Content-Length header.\nThe Remote branch now returns validate_source(path)?.compressed_size, the\nsize of the file as stored, like the local branches, and the client and\nrequest are gone. A caller who wants another timeout can use\nvalidate_source_with_options(..)?.compressed_size, which the doc comment\nsays.\n\n* fix(cli): verify of a plain local image should read it through read_buffer_size\n\nverify opened a plain local image with std::fs::File::open, so the\nsource_options it was given never reached the file, and read_buffer_size\ndid nothing. With read_buffer_size = \"16M\" and the default --block-size 4M,\nthe reads from the image were 8 reads of 4194304 bytes. write and checksum\nread through Source and use the setting. The README and the config man page\nnamed verify as an exception to that.\n\nverify now opens the image with Source::open_with_options and compares the\nlocal file inside it. It takes the Source::Local variant instead of using\nSource directly, because Verifier::compare seeks its source and Source\nimplements Read only. A plain local image always opens as that variant, so\nthe other arm is an error that should not happen. With the same settings,\nthe reads from the image are 16777216 bytes.\n\nThe README sentence and the man page line about the exception are gone.\n\n* docs: say that retry_delay_ms doubles on each retry\n\nThe README called retry_delay_ms the \"delay between retries\", and so did the\nsettings and WriteConfig docs. The writer waits retry_delay before the first\nretry, and twice as long before each one after that, up to 8 times\nretry_delay, plus 0 to 49 ms of jitter. With the default of 100 that is about\n100, 200, 400, 800 and 800 ms.\n\nThe README table, the config man page, the core README table, and the doc\ncomments on the setting, on WriteConfig::retry_delay and on its builder now\nsay so.\n\n* ci: check the man pages read cleanly and name the crate version\n\nAll 8 checked-in man pages said \"engraver 0.1.0\" while the crates were\n0.2.0, and a line in engraver-write.1 started with \".md5,\" so groff read\nit as an unknown macro and dropped it. Nothing in CI looked at man/, so\nneither was noticed. release.yml stamps the tag's version into the pages it\npacks, but source installs, the AUR package and readers of the repo get the\nchecked-in pages as they are.\n\nscripts/check-man-pages.sh fails when groff warns about a page or when its\n.TH line does not name engraver-cli's version, reporting each problem as a\nGitHub ::error line. The Docs job runs it, and now also runs when man/** or\nthe script changes. release.sh stamps the new version into the .TH lines\nwith the same sed as release.yml, so a release PR passes the check. The\nrelease.yml comment now says the checked-in pages are checked and the stamp\nis a guard.\n\n* docs(man): name the crate version and stop engraver-write dropping a line\n\nEvery .TH line said \"engraver 0.1.0\" while the crates are 0.2.0, so the\npages a source install or the AUR package ships named the wrong version.\nIn engraver-write.1 the --auto-checksum text wrapped so that a line began\nwith \".md5,\". groff reads a leading period as a macro call, found none\nnamed \"md5,\", and dropped the line, so the page said \"(.sha256, .sha512,\nthe source file.\" and lost the rest of the sentence.\n\nSet every .TH line to \"engraver 0.2.0\", and write the line as \"\\&.md5,\" so\ngroff prints the period as text. scripts/check-man-pages.sh now passes.",
+          "timestamp": "2026-12-02T09:24:03-05:00",
+          "tree_id": "64fe485042023c45498b0778e8b9b1896443072f",
+          "url": "https://github.com/mstephenholl/engraver/commit/a037cdae1c4c691094dfbc90194d99377404f8d0"
+        },
+        "date": 1796221832095,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "block_size/SHA-256/64KB",
+            "value": 88.8,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "block_size/SHA-256/4KB",
+            "value": 85.68,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "block_size/SHA-256/4MB",
+            "value": 86.92,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "block_size/SHA-256/256KB",
+            "value": 87.93,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "block_size/SHA-256/1MB",
+            "value": 87.63,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/SHA-256/64KB",
+            "value": 16203.43,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/SHA-256/1KB",
+            "value": 52040.26,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/SHA-256/1MB",
+            "value": 1399.61,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/SHA-256/16MB",
+            "value": 88.74,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/SHA-512/64KB",
+            "value": 6880.53,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/SHA-512/1KB",
+            "value": 47593.47,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/SHA-512/1MB",
+            "value": 489.67,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/SHA-512/16MB",
+            "value": 30.69,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/MD5/64KB",
+            "value": 6801.44,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/MD5/1KB",
+            "value": 48209.84,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/MD5/1MB",
+            "value": 483.62,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/MD5/16MB",
+            "value": 30.43,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/CRC32/64KB",
+            "value": 43737.98,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/CRC32/1KB",
+            "value": 53883.97,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/CRC32/1MB",
+            "value": 10838.42,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "checksum/CRC32/16MB",
+            "value": 794.92,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "compare/identical/64KB",
+            "value": 14861.96,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "compare/identical/1MB",
+            "value": 1951.56,
+            "unit": "iter/sec"
+          },
+          {
+            "name": "compare/identical/16MB",
+            "value": 119.11,
             "unit": "iter/sec"
           }
         ]
