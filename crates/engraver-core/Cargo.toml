@@ -54,7 +54,7 @@ object_store = { version = "0.14", optional = true, default-features = false }
 tokio = { workspace = true, optional = true }
 
 # Partition table parsing (optional)
-bootsector = { version = "0.2", optional = true }
+bootsector = { version = "0.3", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
